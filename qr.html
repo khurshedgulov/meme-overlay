@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Meme Overlay — пульт</title>
+<style>
+  body { font: 15px -apple-system, "Segoe UI", sans-serif; margin: 0; padding: 20px; background: #16161a; color: #eee; text-align: center; }
+  h1 { font-size: 20px; margin: 0 0 6px; }
+  p { color: #aaa; margin: 6px 0 16px; line-height: 1.4; }
+  .code { background: #fff; border-radius: 12px; padding: 10px; display: inline-block; margin-bottom: 6px; }
+  .code img { display: block; width: 260px; height: 260px; }
+  .url { font-family: monospace; font-size: 12px; color: #8ab4ff; word-break: break-all; margin-bottom: 18px; }
+  .dir { font-size: 12px; color: #888; }
+</style>
+</head>
+<body>
+  <h1>📱 Отсканируйте телефоном</h1>
+  <p>Телефон и компьютер должны быть в одной Wi‑Fi сети.<br>Окно можно закрыть — приложение останется в трее / строке меню.</p>
+  <div id="codes"></div>
+  <div class="dir" id="dir"></div>
+<script>
+  bridge.onQR(({ codes, gifDir }) => {
+    const box = document.getElementById('codes');
+    box.innerHTML = codes.length ? '' : '<p>Нет подключения к сети 🤷</p>';
+    for (const c of codes) {
+      box.insertAdjacentHTML('beforeend', `<div class="code"><img src="${c.img}"></div><div class="url">${c.url}</div>`);
+    }
+    document.getElementById('dir').textContent = 'Папка с гифками: ' + gifDir;
+  });
+</script>
+</body>
+</html>

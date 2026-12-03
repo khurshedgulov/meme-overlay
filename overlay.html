@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+  html, body { margin: 0; width: 100%; height: 100%; background: transparent; overflow: hidden; }
+  .group { position: fixed; inset: 0; }
+  .m { position: absolute; left: 0; top: 0; filter: drop-shadow(0 8px 24px rgba(0,0,0,.35)); will-change: transform; }
+  video.m { border-radius: 14px; }
+  .burst, .glow { position: absolute; border-radius: 50%; }
+  .burst {
+    background: repeating-conic-gradient(from 0deg, rgba(255,214,70,.95) 0deg 7deg, rgba(255,214,70,0) 7deg 20deg);
+    -webkit-mask: radial-gradient(circle, #000 18%, transparent 70%);
+            mask: radial-gradient(circle, #000 18%, transparent 70%);
+  }
+  .glow { background: radial-gradient(circle, rgba(255,250,215,.95) 0%, rgba(255,205,70,.55) 30%, rgba(255,205,70,0) 65%); }
+  .spark {
+    position: absolute;
+    clip-path: polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);
+  }
+</style>
+</head>
+<body>
+<script>
+  const SIZES = { s: 0.30, m: 0.50, l: 0.80, full: 1.0 };
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  const shuffle = arr => arr.map(v => [Math.random(), v]).sort((a, b) => a[0] - b[0]).map(p => p[1]);
+  const W = () => innerWidth, H = () => innerHeight;
+  const alive = g => g.isConnected && !g.dataset.out;
+  const later = (g, ms, fn) => setTimeout(() => alive(g) && fn(), ms);
+
+  function put(el, x, y, w, h) {
+    Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
+  }
+  function fit(w, h, k, full) {
+    const s = Math.min(W() * (full ? 1 : 0.9) / w, H() * k / h);
+    return [w * s, h * s];
+  }
+  function popIn(el, delay = 0, rot = 0) {
+    el.animate([
+      { transform: `scale(.2) rotate(${rot - 8}deg)`, opacity: 0 },
+      { transform: `scale(1) rotate(${rot}deg)`, opacity: 1 }
+    ], { duration: 350, delay, easing: 'cubic-bezier(.2,1.6,.4,1)', fill: 'both' });
+  }
+
+  function removeGroup(g) {
+    if (!alive(g)) return;
+    g.dataset.out = 1;
+    g.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 350, fill: 'forwards' }).onfinish = () => g.remove();
+  }
+  function hideAll() { document.querySelectorAll('.group').forEach(removeGroup); }
+
+  // Загружает файл один раз, дальше make() делает копии (из кэша)
+  function loadMedia(d) {
+    return new Promise((resolve, reject) => {
+      const src = d.src + (d.video ? '' : '?v=' + Date.now()); // гифка — с первого кадра
+      const make = (first = false) => {
+        const el = document.createElement(d.video ? 'video' : 'img');
+        el.className = 'm';
+        if (d.video) { el.muted = !(first && d.sound); el.playsInline = true; el.autoplay = true; el.loop = true; }
+        el.src = src;
+        return el;
+      };
+      const first = make(true);
+      first.onerror = reject;
+      if (d.video) first.onloadedmetadata = () => resolve({ w: first.videoWidth, h: first.videoHeight, first, make });
+      else first.onload = () => resolve({ w: first.naturalWidth, h: first.naturalHeight, first, make });
+    });
+  }
+
+  // Когда убрать: по таймеру, видео при ∞ — по окончании ролика
+  function autoEnd(d, m, g) {
+    if (d.duration > 0) later(g, d.duration * 1000 + 350, () => removeGroup(g));
+    else if (d.video) { m.first.loop = false; m.first.onended = () => removeGroup(g); }
+  }
+
+  // ---------- Обычно ----------
+  function fxNormal(d, m, g) {
+    const el = m.first, full = d.size === 'full';
+    const [w, h] = fit(m.w, m.h, SIZES[d.size] || .5, full);
+    const pad = 40;
+    let x = (W() - w) / 2, y = (H() - h) / 2;
+    if (d.position === 'random') { x = rnd(pad, Math.max(pad, W() - w - pad)); y = rnd(pad, Math.max(pad, H() - h - pad)); }
+    if (d.position === 'br') { x = W() - w - pad; y = H() - h - pad; }
+    if (d.position === 'bl') { x = pad; y = H() - h - pad; }
+    if (d.position === 'tr') { x = W() - w - pad; y = pad; }
+    put(el, x, y, w, h);
+    if (full) el.style.borderRadius = '0';
+    g.appendChild(el); popIn(el);
+    autoEnd(d, m, g);
+  }
+
+  // ---------- 1) Заполнить экран копиями разного размера и исчезнуть ----------
+  function fxFill(d, m, g) {
+    const ar = m.w / m.h, maxN = d.video ? 16 : 36;
+    let bh = H() * 0.3, cols, rows;
+    for (;;) {
+      cols = Math.ceil(W() / (bh * ar * 0.85));
+      rows = Math.ceil(H() / (bh * 0.85));
+      if (cols * rows <= maxN) break;
+      bh *= 1.12;
+    }
+    const cw = W() / cols, ch = H() / rows, step = 35;
+    const cells = [];
+    for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) cells.push([c, r]);
+    const els = shuffle(cells).map(([c, r], i) => {
+      const el = i === 0 ? m.first : m.make();
+      const k = rnd(.85, 1.3), h = bh * k, w = h * ar;
+      const cx = (c + .5) * cw + rnd(-.15, .15) * cw, cy = (r + .5) * ch + rnd(-.15, .15) * ch;
+      put(el, cx - w / 2, cy - h / 2, w, h);
+      el.style.zIndex = Math.round(k * 100);
+      el._rot = rnd(-10, 10);
+      g.appendChild(el); popIn(el, i * step, el._rot);
+      return el;
+    });
+    // при ∞ копии висят до кнопки «Убрать»
+    if (d.duration > 0) later(g, els.length * step + 350 + d.duration * 1000, () => vanishAll(g, els));
+  }
+  function vanishAll(g, els) {
+    g.dataset.out = 1;
+    const order = shuffle(els), step = 25;
+    order.forEach((el, i) => el.animate([
+      { transform: `scale(1) rotate(${el._rot}deg)`, opacity: 1 },
+      { transform: `scale(1.15) rotate(${el._rot}deg)`, opacity: 1, offset: .3 },
+      { transform: `scale(0) rotate(${el._rot + 40}deg)`, opacity: 0 }
+    ], { duration: 320, delay: i * step, easing: 'ease-in', fill: 'forwards' }));
+    setTimeout(() => g.remove(), order.length * step + 400);
+  }
+
+  // ---------- 2) Взлёт: снизу вверх с покачиванием ----------
+  function fxRise(d, m, g) {
+    const ar = m.w / m.h, k = (SIZES[d.size] || .5) * 0.6;
+    const total = d.duration > 0 ? d.duration * 1000 : Infinity; // ∞ — летят, пока не нажмёте «Убрать»
+    const every = d.video ? 500 : 260, start = performance.now();
+    let n = 0;
+    const launch = () => {
+      if (!alive(g)) return;
+      if (performance.now() - start > total) { if (!g.querySelector('.m')) g.remove(); return; }
+      const el = n++ === 0 ? m.first : m.make();
+      let h = H() * k * rnd(.6, 1.1), w = h * ar;
+      if (w > W() * 0.4) { w = W() * 0.4; h = w / ar; }
+      const x = rnd(-w * 0.2, W() - w * 0.8);
+      const sway = rnd(40, 120) * (Math.random() < .5 ? -1 : 1), rot = rnd(-15, 15);
+      put(el, 0, 0, w, h);
+      g.appendChild(el);
+      el.animate([
+        { transform: `translate(${x}px, ${H() + 10}px) rotate(${-rot}deg) scale(.8)` },
+        { transform: `translate(${x + sway}px, ${H() * 0.45 - h / 2}px) rotate(${rot}deg) scale(1)`, offset: .5 },
+        { transform: `translate(${x - sway * .5}px, ${-h - 30}px) rotate(${-rot}deg) scale(1.05)` }
+      ], { duration: rnd(2600, 3800), easing: 'cubic-bezier(.35,0,.65,1)', fill: 'forwards' })
+        .onfinish = () => {
+          el.remove();
+          if (performance.now() - start > total && !g.querySelector('.m')) g.remove();
+        };
+      setTimeout(launch, every * rnd(.6, 1.4));
+    };
+    launch();
+  }
+
+  // ---------- 3) Звезда: вспышка с лучами и искрами позади гифки ----------
+  function fxStar(d, m, g) {
+    const [w, h] = fit(m.w, m.h, SIZES[d.size] || .5, false);
+    const cx = W() / 2, cy = H() / 2, R = Math.max(w, h) * 1.2;
+
+    const glow = document.createElement('div'); glow.className = 'glow';
+    put(glow, cx - R * .8, cy - R * .8, R * 1.6, R * 1.6);
+    const burst = document.createElement('div'); burst.className = 'burst';
+    put(burst, cx - R, cy - R, R * 2, R * 2);
+    g.append(glow, burst);
+
+    glow.animate([{ transform: 'scale(0)', opacity: 0 }, { transform: 'scale(1)', opacity: 1 }], { duration: 400, fill: 'forwards' })
+      .onfinish = () => glow.animate([{ transform: 'scale(1)' }, { transform: 'scale(1.08)' }], { duration: 900, direction: 'alternate', iterations: Infinity });
+    burst.animate([{ transform: 'scale(0) rotate(0deg)' }, { transform: 'scale(1) rotate(40deg)' }], { duration: 450, easing: 'cubic-bezier(.2,1.4,.4,1)', fill: 'forwards' })
+      .onfinish = () => burst.animate([{ transform: 'rotate(40deg)' }, { transform: 'rotate(400deg)' }], { duration: 14000, iterations: Infinity });
+
+    const sparkle = (count, delay) => {
+      for (let i = 0; i < count; i++) {
+        const s = document.createElement('div'); s.className = 'spark';
+        const sz = rnd(14, 36);
+        s.style.background = pick(['#ffd84d', '#ffffff', '#ff7ab6', '#7ad7ff', '#ffb347']);
+        put(s, cx - sz / 2, cy - sz / 2, sz, sz);
+        g.insertBefore(s, g.querySelector('.m'));
+        const a = rnd(0, Math.PI * 2), dist = R * rnd(.6, 1.3);
+        const dx = Math.cos(a) * dist, dy = Math.sin(a) * dist;
+        s.animate([
+          { transform: 'translate(0,0) scale(.2) rotate(0deg)', opacity: 1 },
+          { transform: `translate(${dx}px,${dy}px) scale(1) rotate(${rnd(90, 360)}deg)`, opacity: 1, offset: .7 },
+          { transform: `translate(${dx * 1.15}px,${dy * 1.15}px) scale(.5) rotate(420deg)`, opacity: 0 }
+        ], { duration: rnd(900, 1600), delay: delay + rnd(0, 250), easing: 'cubic-bezier(.1,.8,.3,1)', fill: 'both' })
+          .onfinish = () => s.remove();
+      }
+    };
+
+    const el = m.first;
+    put(el, cx - w / 2, cy - h / 2, w, h);
+    g.appendChild(el); popIn(el, 80);
+    sparkle(22, 0);
+    // искры продолжают вылетать, пока гифка на экране
+    const again = () => later(g, 1200, () => { sparkle(8, 0); again(); });
+    again();
+    autoEnd(d, m, g);
+  }
+
+  const FX = { normal: fxNormal, fill: fxFill, rise: fxRise, star: fxStar };
+
+  bridge.onHide(hideAll);
+  bridge.onShow(async d => {
+    if (!d.stack) hideAll();
+    const g = document.createElement('div');
+    g.className = 'group';
+    document.body.appendChild(g);
+    try {
+      const m = await loadMedia(d);
+      if (!alive(g)) return;
+      (FX[d.effect] || fxNormal)(d, m, g);
+    } catch (e) { g.remove(); }
+  });
+</script>
+</body>
+</html>
