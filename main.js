@@ -1,4 +1,4 @@
-// Meme Overlay — прозрачное окно поверх всего + веб-пульт для телефона
+// Meme Overlay — transparent always-on-top window + web remote for the phone
 const { app, BrowserWindow, Tray, Menu, screen, shell, nativeImage } = require('electron');
 const http = require('http');
 const fs = require('fs');
@@ -7,6 +7,7 @@ const os = require('os');
 const crypto = require('crypto');
 const { pathToFileURL } = require('url');
 const QRCode = require('qrcode');
+const { dictionaries, pickLang } = require('./i18n');
 
 const PORT = 4747;
 const MIME = {
@@ -18,6 +19,7 @@ const VIDEO = new Set(['.mp4', '.webm', '.mov']);
 const MAX_UPLOAD = 150 * 1024 * 1024;
 
 let overlay, qrWin, tray, gifDir, token, displayId;
+let S = dictionaries.en; // UI strings, switched to the OS language once the app is ready
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 app.on('second-instance', () => showQR());
@@ -136,13 +138,13 @@ async function showQR() {
   const codes = await Promise.all(urls.map(async u => ({ url: u, img: await QRCode.toDataURL(u, { margin: 1, width: 320 }) })));
   if (!qrWin || qrWin.isDestroyed()) {
     qrWin = new BrowserWindow({
-      width: 420, height: 560, title: 'Meme Overlay — пульт', resizable: true,
+      width: 420, height: 560, title: S.qrWindowTitle, resizable: true,
       webPreferences: { preload: path.join(__dirname, 'preload.js') }
     });
     qrWin.setMenuBarVisibility(false);
     await qrWin.loadFile('qr.html');
   }
-  qrWin.webContents.send('qr', { codes, gifDir });
+  qrWin.webContents.send('qr', { codes, gifDir, lang: S === dictionaries.ru ? 'ru' : 'en', strings: { title: S.qrWindowTitle, heading: S.qrHeading, hint: S.qrHint, noNetwork: S.qrNoNetwork, gifFolder: S.qrGifFolder } });
   qrWin.show(); qrWin.focus();
 }
 
@@ -157,25 +159,25 @@ function refreshTrayMenu() {
   const displays = screen.getAllDisplays();
   const current = targetDisplay().id;
   tray.setContextMenu(Menu.buildFromTemplate([
-    { label: 'Показать QR для телефона', click: showQR },
-    { label: 'Открыть папку с гифками', click: () => shell.openPath(gifDir) },
+    { label: S.menuShowQR, click: showQR },
+    { label: S.menuOpenFolder, click: () => shell.openPath(gifDir) },
     { type: 'separator' },
     {
-      label: 'На каком экране показывать',
+      label: S.menuDisplay,
       submenu: displays.map((d, i) => ({
-        label: `Экран ${i + 1} (${d.size.width}×${d.size.height})${d.id === screen.getPrimaryDisplay().id ? ' — основной' : ''}`,
+        label: S.menuDisplayItem(i + 1, d.size.width, d.size.height, d.id === screen.getPrimaryDisplay().id),
         type: 'radio', checked: d.id === current,
         click: () => { displayId = d.id; placeOverlay(); refreshTrayMenu(); }
       }))
     },
     {
-      label: 'Тест эффектов',
-      submenu: [['Обычно', 'normal'], ['Заполнить экран', 'fill'], ['Взлёт', 'rise'], ['Звезда', 'star']].map(([label, effect]) => ({
+      label: S.menuTestEffects,
+      submenu: [[S.effectNormal, 'normal'], [S.effectFill, 'fill'], [S.effectRise, 'rise'], [S.effectStar, 'star']].map(([label, effect]) => ({
         label, click: () => { const m = listMedia(); if (m.length) showMedia({ name: m[Math.floor(Math.random() * m.length)].name, duration: 4, effect }); }
       }))
     },
     { type: 'separator' },
-    { label: 'Выход', click: () => app.quit() }
+    { label: S.menuQuit, click: () => app.quit() }
   ]));
 }
 
@@ -223,7 +225,7 @@ function startServer() {
       }
 
       // всё остальное — только с правильным токеном из QR-кода
-      if ((url.searchParams.get('t') || req.headers['x-token']) !== token) return json(res, 403, { error: 'Неверный токен — отсканируйте QR заново' });
+      if ((url.searchParams.get('t') || req.headers['x-token']) !== token) return json(res, 403, { code: 'badToken', error: S.errBadToken });
 
       if (p === '/api/list' && req.method === 'GET') return json(res, 200, listMedia());
 
@@ -247,7 +249,7 @@ function startServer() {
 
       if (p === '/api/presets' && req.method === 'PUT') {
         const list = JSON.parse((await readBody(req, 200000)).toString() || '[]');
-        if (!Array.isArray(list)) return json(res, 400, { error: 'Нужен список пресетов' });
+        if (!Array.isArray(list)) return json(res, 400, { code: 'needList', error: S.errNeedList });
         const clean = list.slice(0, 200).map(cleanPreset).filter(Boolean);
         fs.writeFileSync(presetsFile(), JSON.stringify(clean, null, 2));
         return json(res, 200, clean);
@@ -255,7 +257,7 @@ function startServer() {
 
       if (p === '/api/show' && req.method === 'POST') {
         const body = JSON.parse((await readBody(req, 10000)).toString() || '{}');
-        return json(res, showMedia(body) ? 200 : 404, { ok: true });
+        return showMedia(body) ? json(res, 200, { ok: true }) : json(res, 404, { code: 'fileNotFound', error: 'File not found' });
       }
 
       if (p === '/api/hide' && req.method === 'POST') {
@@ -265,7 +267,7 @@ function startServer() {
 
       if (p === '/api/upload' && req.method === 'POST') {
         let full = safeMediaPath(url.searchParams.get('name'));
-        if (!full) return json(res, 400, { error: 'Поддерживаются gif, webp, png, jpg, mp4, webm, mov' });
+        if (!full) return json(res, 400, { code: 'badType', error: S.errBadType });
         const buf = await readBody(req, MAX_UPLOAD);
         const ext = path.extname(full), stem = full.slice(0, -ext.length);
         for (let i = 2; fs.existsSync(full); i++) full = `${stem} (${i})${ext}`;
@@ -279,11 +281,12 @@ function startServer() {
     }
   });
   server.on('error', e => console.error('Server error:', e.message));
-  server.listen(PORT, '0.0.0.0', () => console.log('Пульт:', remoteURLs().join('  ')));
+  server.listen(PORT, '0.0.0.0', () => console.log(S.logRemote, remoteURLs().join('  ')));
 }
 
 // ---------- запуск ----------
 app.whenReady().then(async () => {
+  S = dictionaries[pickLang(app.getLocale())];
   if (process.platform === 'darwin' && app.dock) app.dock.hide(); // нужно, чтобы быть поверх полноэкранного Keynote/PowerPoint
   token = loadToken();
   ensureGifDir();

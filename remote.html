@@ -1,11 +1,11 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#111114">
-<title>Meme пульт</title>
+<title>Meme Overlay</title>
 <style>
   :root { --bg:#111114; --card:#1d1d22; --line:#2c2c33; --text:#f2f2f5; --dim:#8d8d99; --acc:#7c5cff; --red:#ff4d5e; }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
@@ -66,29 +66,30 @@
 </head>
 <body>
 <header>
-  <div class="tabs"><button data-tab="presets">⭐ Пресеты</button><button data-tab="gifs">🖼 Все гифки</button></div>
+  <div class="tabs"><button data-tab="presets" data-i18n="tabPresets"></button><button data-tab="gifs" data-i18n="tabGifs"></button></div>
   <div class="top">
-    <input id="q" type="search" placeholder="Поиск…" autocomplete="off">
+    <input id="q" type="search" data-i18n-placeholder="search" autocomplete="off">
     <label class="btn">＋<input id="file" type="file" accept="image/*,video/*" multiple hidden></label>
     <button class="btn" id="reload">⟳</button>
+    <button class="btn" id="lang" aria-label="Language"></button>
   </div>
   <div id="quickOpts"></div>
 </header>
 
 <div class="grid" id="grid"></div>
-<button class="hide" id="hide">Убрать с экрана</button>
+<button class="hide" id="hide" data-i18n="clear"></button>
 
 <div class="sheet" id="sheet">
-  <h2 id="sheetTitle">Новый пресет</h2>
-  <div class="field"><div class="lbl">Заголовок</div><input type="text" id="pTitle" maxlength="60" placeholder="Например: «Смех в зале»"></div>
-  <div class="field"><div class="lbl">Гифка</div><div class="picker" id="picker"></div></div>
-  <div class="field"><div class="lbl">Как показывать</div><div id="presetOpts"></div></div>
-  <button class="del" id="pDelete">Удалить пресет</button>
+  <h2 id="sheetTitle"></h2>
+  <div class="field"><div class="lbl" data-i18n="fieldTitle"></div><input type="text" id="pTitle" maxlength="60" data-i18n-placeholder="titlePlaceholder"></div>
+  <div class="field"><div class="lbl" data-i18n="fieldGif"></div><div class="picker" id="picker"></div></div>
+  <div class="field"><div class="lbl" data-i18n="fieldHow"></div><div id="presetOpts"></div></div>
+  <button class="del" id="pDelete" data-i18n="deletePreset"></button>
 </div>
 <div class="actions" id="actions">
-  <button id="pCancel">Отмена</button>
-  <button id="pTest">▶ Проверить</button>
-  <button class="primary" id="pSave">Сохранить</button>
+  <button id="pCancel" data-i18n="cancel"></button>
+  <button id="pTest" data-i18n="test"></button>
+  <button class="primary" id="pSave" data-i18n="save"></button>
 </div>
 <div class="toast" id="toast"></div>
 
@@ -98,15 +99,71 @@
   const grid = $('grid');
   let items = [], presets = [], tab = 'presets', editing = null;
 
+  // ---------- translations ----------
+  const I18N = {
+    ru: {
+      tabPresets: '⭐ Пресеты', tabGifs: '🖼 Все гифки', search: 'Поиск…', clear: 'Убрать с экрана',
+      fieldTitle: 'Заголовок', titlePlaceholder: 'Например: «Смех в зале»', fieldGif: 'Гифка', fieldHow: 'Как показывать',
+      deletePreset: 'Удалить пресет', cancel: 'Отмена', test: '▶ Проверить', save: 'Сохранить',
+      newPreset: 'Новый пресет', editPreset: 'Редактировать пресет',
+      optEffect: 'Эффект', optTime: 'Время', optSize: 'Размер', optWhere: 'Где', optMore: 'Ещё',
+      effNormal: 'Обычно', effFill: 'Заполнить', effRise: 'Взлёт', effStar: 'Звезда',
+      effFillBtn: '🧱 Заполнить', effRiseBtn: '🚀 Взлёт', effStarBtn: '✨ Звезда',
+      sizeFull: 'Весь экран', sizeFullLower: 'весь экран',
+      posCenter: 'Центр', posRandom: 'Случайно', posCenterLower: 'центр', posRandomLower: 'случайно',
+      sound: '🔊 Звук видео', stack: 'Не убирать прошлую', sec: 'с',
+      badgeVideo: '▶ видео',
+      emptyGifs: 'Гифок пока нет.<br>Нажмите ＋ чтобы загрузить с телефона,<br>или положите файлы в папку «Meme Overlay» в Документах.',
+      emptyPresets: 'Пресет — это готовая кнопка: гифка + эффект + время + размер.<br>Создайте их заранее, а на выступлении просто нажимайте.',
+      fileMissing: name => 'Файл «' + name + '» не найден',
+      needGifsFirst: 'Сначала добавьте гифки', enterTitle: 'Введите заголовок', saved: 'Сохранено',
+      confirmDelete: title => 'Удалить пресет «' + title + '»?',
+      openViaQR: 'Откройте пульт через QR‑код с компьютера.',
+      uploading: (i, n) => `Загружаю ${i}/${n}…`, done: 'Готово',
+      errFileNotFound: 'Файл не найден', errGeneric: code => 'Ошибка ' + code,
+      errBadToken: 'Неверный токен — отсканируйте QR заново', errNeedList: 'Нужен список пресетов',
+      errBadType: 'Поддерживаются gif, webp, png, jpg, mp4, webm, mov'
+    },
+    en: {
+      tabPresets: '⭐ Presets', tabGifs: '🖼 All GIFs', search: 'Search…', clear: 'Clear screen',
+      fieldTitle: 'Title', titlePlaceholder: 'E.g. “Crowd laughs”', fieldGif: 'GIF', fieldHow: 'How to show',
+      deletePreset: 'Delete preset', cancel: 'Cancel', test: '▶ Test', save: 'Save',
+      newPreset: 'New preset', editPreset: 'Edit preset',
+      optEffect: 'Effect', optTime: 'Duration', optSize: 'Size', optWhere: 'Position', optMore: 'More',
+      effNormal: 'Normal', effFill: 'Fill', effRise: 'Rise', effStar: 'Star',
+      effFillBtn: '🧱 Fill', effRiseBtn: '🚀 Rise', effStarBtn: '✨ Star',
+      sizeFull: 'Full screen', sizeFullLower: 'full screen',
+      posCenter: 'Center', posRandom: 'Random', posCenterLower: 'center', posRandomLower: 'random',
+      sound: '🔊 Video sound', stack: 'Keep previous', sec: 's',
+      badgeVideo: '▶ video',
+      emptyGifs: 'No GIFs yet.<br>Tap ＋ to upload from your phone,<br>or put files into the “Meme Overlay” folder in Documents.',
+      emptyPresets: 'A preset is a ready-made button: GIF + effect + duration + size.<br>Create them in advance, then just tap during the talk.',
+      fileMissing: name => 'File “' + name + '” not found',
+      needGifsFirst: 'Add some GIFs first', enterTitle: 'Enter a title', saved: 'Saved',
+      confirmDelete: title => 'Delete preset “' + title + '”?',
+      openViaQR: 'Open the remote via the QR code on your computer.',
+      uploading: (i, n) => `Uploading ${i}/${n}…`, done: 'Done',
+      errFileNotFound: 'File not found', errGeneric: code => 'Error ' + code,
+      errBadToken: 'Invalid token — scan the QR code again', errNeedList: 'A list of presets is required',
+      errBadType: 'Supported: gif, webp, png, jpg, mp4, webm, mov'
+    }
+  };
+  // Language: saved choice, else the phone's language (Russian → ru, anything else → en)
+  let lang = 'en';
+  try { lang = localStorage.getItem('memeLang') || ''; } catch {}
+  if (!I18N[lang]) lang = /^ru\b/i.test(navigator.language || '') ? 'ru' : 'en';
+  const t = key => I18N[lang][key];
+
   const OPTS = [
-    { key: 'effect', label: 'Эффект', items: [['normal', 'Обычно'], ['fill', '🧱 Заполнить'], ['rise', '🚀 Взлёт'], ['star', '✨ Звезда']] },
-    { key: 'duration', label: 'Время', items: [['3', '3с'], ['5', '5с'], ['8', '8с'], ['15', '15с'], ['0', '∞']] },
-    { key: 'size', label: 'Размер', items: [['s', 'S'], ['m', 'M'], ['l', 'L'], ['full', 'Весь экран']] },
-    { key: 'position', label: 'Где', onlyNormal: true, items: [['center', 'Центр'], ['random', 'Случайно'], ['br', '↘'], ['bl', '↙'], ['tr', '↗']] },
-    { label: 'Ещё', flags: [['sound', '🔊 Звук видео'], ['stack', 'Не убирать прошлую']] }
+    { key: 'effect', label: 'optEffect', items: [['normal', 'effNormal'], ['fill', 'effFillBtn'], ['rise', 'effRiseBtn'], ['star', 'effStarBtn']] },
+    { key: 'duration', label: 'optTime', items: [['3', '3'], ['5', '5'], ['8', '8'], ['15', '15'], ['0', '∞']], raw: true },
+    { key: 'size', label: 'optSize', items: [['s', 'S'], ['m', 'M'], ['l', 'L'], ['full', 'sizeFull']] },
+    { key: 'position', label: 'optWhere', onlyNormal: true, items: [['center', 'posCenter'], ['random', 'posRandom'], ['br', '↘'], ['bl', '↙'], ['tr', '↗']] },
+    { label: 'optMore', flags: [['sound', 'sound'], ['stack', 'stack']] }
   ];
-  const NAMES = { normal: 'Обычно', fill: 'Заполнить', rise: 'Взлёт', star: 'Звезда', s: 'S', m: 'M', l: 'L', full: 'весь экран',
-                  center: 'центр', random: 'случайно', br: '↘', bl: '↙', tr: '↗' };
+  const NAMES = { normal: 'effNormal', fill: 'effFill', rise: 'effRise', star: 'effStar', s: 'S', m: 'M', l: 'L', full: 'sizeFullLower',
+                  center: 'posCenterLower', random: 'posRandomLower', br: '↘', bl: '↙', tr: '↗' };
+  const label = k => I18N[lang][k] ?? k; // dictionary key → text; symbols like S/M/L/↘ pass through unchanged
   const DEFAULTS = { effect: 'normal', duration: '5', size: 'm', position: 'center', sound: false, stack: false };
 
   // настройки для вкладки «Все гифки»
@@ -120,10 +177,10 @@
     for (const o of OPTS) {
       if (o.onlyNormal && st.effect !== 'normal') continue;
       const row = document.createElement('div'); row.className = 'row';
-      row.innerHTML = `<span class="label">${o.label}</span>`;
+      row.innerHTML = `<span class="label">${t(o.label)}</span>`;
       for (const [v, text] of (o.items || o.flags)) {
         const b = document.createElement('button');
-        b.className = 'chip'; b.textContent = text;
+        b.className = 'chip'; b.textContent = o.key === 'duration' ? durText(v) : label(text);
         b.classList.toggle('on', o.flags ? !!st[v] : String(st[o.key]) === v);
         b.onclick = () => { if (o.flags) st[v] = !st[v]; else st[o.key] = v; onChange && onChange(); renderOptions(box, st, onChange); };
         row.appendChild(b);
@@ -137,7 +194,7 @@
   async function api(path, opts = {}) {
     const r = await fetch(path + (path.includes('?') ? '&' : '?') + 't=' + encodeURIComponent(T), opts);
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(r.status === 404 && path.startsWith('/api/show') ? 'Файл не найден' : (data.error || 'Ошибка ' + r.status));
+    if (!r.ok) throw new Error(r.status === 404 && path.startsWith('/api/show') ? t('errFileNotFound') : (I18N[lang]['err' + (data.code || '').replace(/^./, c => c.toUpperCase())] || data.error || t('errGeneric')(r.status)));
     return data;
   }
   const mediaURL = name => '/media/' + encodeURIComponent(name) + '?t=' + encodeURIComponent(T);
@@ -145,8 +202,8 @@
   const thumb = name => isVideo(name)
     ? `<video src="${mediaURL(name)}#t=0.5" muted playsinline preload="metadata"></video>`
     : `<img src="${mediaURL(name)}" loading="lazy">`;
-  const durText = d => +d ? d + 'с' : '∞';
-  const describe = p => [NAMES[p.effect], durText(p.duration), NAMES[p.size], p.effect === 'normal' && p.position !== 'center' ? NAMES[p.position] : '', p.sound ? '🔊' : ''].filter(Boolean).join(' · ');
+  const durText = d => +d ? d + t('sec') : '∞';
+  const describe = p => [label(NAMES[p.effect]), durText(p.duration), label(NAMES[p.size]), p.effect === 'normal' && p.position !== 'center' ? label(NAMES[p.position]) : '', p.sound ? '🔊' : ''].filter(Boolean).join(' · ');
 
   async function fire(opts, tile) {
     navigator.vibrate && navigator.vibrate(15);
@@ -157,17 +214,32 @@
     } catch (e) { toast(e.message); }
   }
 
-  // ---------- отрисовка ----------
+  // ---------- static text & language switch ----------
+  function applyLang() {
+    document.documentElement.lang = lang;
+    document.querySelectorAll('[data-i18n]').forEach(el => el.textContent = t(el.dataset.i18n));
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(el => el.placeholder = t(el.dataset.i18nPlaceholder));
+    $('lang').textContent = lang === 'ru' ? 'EN' : 'RU'; // shows the language you would switch to
+    if (editing) $('sheetTitle').textContent = t(editing.id ? 'editPreset' : 'newPreset');
+    if (editing) renderOptions($('presetOpts'), editing);
+  }
+  $('lang').onclick = () => {
+    lang = lang === 'ru' ? 'en' : 'ru';
+    try { localStorage.setItem('memeLang', lang); } catch {}
+    applyLang(); load();
+  };
+
+  // ---------- rendering ----------
   function render() {
     document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
     const q = $('q').value.trim().toLowerCase();
     grid.innerHTML = '';
     if (tab === 'gifs') {
       renderOptions($('quickOpts'), quick, saveQuick);
-      if (!items.length) { grid.innerHTML = '<div class="msg">Гифок пока нет.<br>Нажмите ＋ чтобы загрузить с телефона,<br>или положите файлы в папку «Meme Overlay» в Документах.</div>'; return; }
+      if (!items.length) { grid.innerHTML = '<div class="msg">' + t('emptyGifs') + '</div>'; return; }
       for (const it of items.filter(i => i.name.toLowerCase().includes(q))) {
         const tile = document.createElement('div'); tile.className = 'tile';
-        tile.innerHTML = thumb(it.name) + (it.video ? '<div class="badge">▶ видео</div>' : '') + '<div class="cap"></div>';
+        tile.innerHTML = thumb(it.name) + (it.video ? '<div class="badge">' + t('badgeVideo') + '</div>' : '') + '<div class="cap"></div>';
         tile.querySelector('.cap').textContent = it.name.replace(/\.[^.]+$/, '');
         tile.onclick = () => fire({ ...quick, name: it.name }, tile);
         grid.appendChild(tile);
@@ -182,23 +254,23 @@
       const tile = document.createElement('div'); tile.className = 'tile preset' + (missing ? ' missing' : '');
       tile.innerHTML = (missing ? '' : thumb(p.name)) + '<div class="shade"></div><div class="ttl"></div><div class="sub"></div><button class="edit">✎</button>';
       tile.querySelector('.ttl').textContent = p.title;
-      tile.querySelector('.sub').textContent = missing ? 'Файл «' + p.name + '» не найден' : describe(p);
+      tile.querySelector('.sub').textContent = missing ? t('fileMissing')(p.name) : describe(p);
       tile.onclick = () => fire(p, tile);
       tile.querySelector('.edit').onclick = e => { e.stopPropagation(); openEditor(p); };
       grid.appendChild(tile);
     }
     const add = document.createElement('button'); add.className = 'tile preset add';
-    add.innerHTML = '<b>＋</b>Новый пресет';
+    add.innerHTML = '<b>＋</b>' + t('newPreset');
     add.onclick = () => openEditor(null);
     grid.appendChild(add);
-    if (!presets.length) grid.insertAdjacentHTML('afterbegin', '<div class="msg">Пресет — это готовая кнопка: гифка + эффект + время + размер.<br>Создайте их заранее, а на выступлении просто нажимайте.</div>');
+    if (!presets.length) grid.insertAdjacentHTML('afterbegin', '<div class="msg">' + t('emptyPresets') + '</div>');
   }
 
   // ---------- редактор ----------
   function openEditor(p) {
-    if (!items.length) { toast('Сначала добавьте гифки'); return; }
+    if (!items.length) { toast(t('needGifsFirst')); return; }
     editing = p ? { ...p, duration: String(p.duration) } : { id: '', title: '', name: items[0].name, ...quick };
-    $('sheetTitle').textContent = p ? 'Редактировать пресет' : 'Новый пресет';
+    $('sheetTitle').textContent = t(p ? 'editPreset' : 'newPreset');
     $('pTitle').value = editing.title;
     $('pDelete').style.display = p ? '' : 'none';
     const picker = $('picker'); picker.innerHTML = '';
@@ -223,19 +295,19 @@
   $('pTest').onclick = () => fire(editing);
   $('pSave').onclick = async () => {
     editing.title = $('pTitle').value.trim();
-    if (!editing.title) { toast('Введите заголовок'); $('pTitle').focus(); return; }
+    if (!editing.title) { toast(t('enterTitle')); $('pTitle').focus(); return; }
     const p = { ...editing, duration: +editing.duration, id: editing.id || Date.now().toString(36) };
     const list = presets.some(x => x.id === p.id) ? presets.map(x => x.id === p.id ? p : x) : [...presets, p];
-    try { await savePresets(list); closeEditor(); render(); toast('Сохранено'); } catch (e) { toast(e.message); }
+    try { await savePresets(list); closeEditor(); render(); toast(t('saved')); } catch (e) { toast(e.message); }
   };
   $('pDelete').onclick = async () => {
-    if (!confirm('Удалить пресет «' + editing.title + '»?')) return;
+    if (!confirm(t('confirmDelete')(editing.title))) return;
     try { await savePresets(presets.filter(x => x.id !== editing.id)); closeEditor(); render(); } catch (e) { toast(e.message); }
   };
 
   // ---------- загрузка ----------
   async function load() {
-    if (!T) { grid.innerHTML = '<div class="msg">Откройте пульт через QR‑код с компьютера.</div>'; return; }
+    if (!T) { grid.innerHTML = '<div class="msg">' + t('openViaQR') + '</div>'; return; }
     try {
       [items, presets] = await Promise.all([api('/api/list'), api('/api/presets')]);
       render();
@@ -252,13 +324,14 @@
   $('file').onchange = async e => {
     const files = [...e.target.files];
     for (const [i, f] of files.entries()) {
-      toast(`Загружаю ${i + 1}/${files.length}…`);
+      toast(t('uploading')(i + 1, files.length));
       try { await api('/api/upload?name=' + encodeURIComponent(f.name), { method: 'POST', body: f }); }
       catch (err) { toast(f.name + ': ' + err.message); await new Promise(r => setTimeout(r, 1500)); }
     }
-    e.target.value = ''; toast('Готово'); load();
+    e.target.value = ''; toast(t('done')); load();
   };
 
+  applyLang();
   load();
 </script>
 </body>

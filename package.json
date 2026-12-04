@@ -2,7 +2,7 @@
   "name": "meme-overlay",
   "productName": "Meme Overlay",
   "version": "1.0.0",
-  "description": "Показывает гифки поверх презентации по нажатию на телефоне",
+  "description": "Shows GIFs on top of your presentation when you tap them on your phone",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
@@ -19,7 +19,7 @@
   "build": {
     "appId": "app.memeoverlay",
     "productName": "Meme Overlay",
-    "files": ["main.js", "preload.js", "overlay.html", "remote.html", "qr.html", "icon.png", "demo/**"],
+    "files": ["main.js", "i18n.js", "preload.js", "overlay.html", "remote.html", "qr.html", "icon.png", "demo/**"],
     "mac": { "target": "dmg", "category": "public.app-category.productivity", "extendInfo": { "LSUIElement": true } },
     "win": { "target": "nsis" }
   }
